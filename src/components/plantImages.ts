@@ -1,4 +1,4 @@
-// Dibuat otomatis dari gambar tahap tumbuh (lihat assets/plants). Metro butuh require statis.
+// Dibuat otomatis dari ilustrasi tahap tumbuh (assets/plants/source). Metro butuh require statis.
 /* eslint-disable @typescript-eslint/no-require-imports */
 
 export type PlantTone = 'sehat' | 'kuning' | 'layu';
@@ -83,19 +83,19 @@ export const PLANT_IMAGES: Record<string, Record<PlantTone, number>> = {
 
 /** Lebar dan tinggi asli setiap gambar (piksel), untuk menjaga proporsi. */
 export const PLANT_IMAGE_SIZES: Record<string, [number, number]> = {
-  'pakcoy-1': [148, 82],
-  'pakcoy-2': [196, 124],
-  'pakcoy-3': [210, 144],
-  'pakcoy-4': [255, 205],
-  'pakcoy-5': [242, 247],
-  'selada-1': [179, 108],
-  'selada-2': [179, 131],
-  'selada-3': [224, 176],
-  'selada-4': [254, 189],
-  'selada-5': [244, 220],
-  'stroberi-1': [175, 112],
-  'stroberi-2': [180, 166],
-  'stroberi-3': [223, 198],
-  'stroberi-4': [213, 201],
-  'stroberi-5': [219, 211],
+  'pakcoy-1': [234, 137],
+  'pakcoy-2': [309, 201],
+  'pakcoy-3': [326, 227],
+  'pakcoy-4': [422, 321],
+  'pakcoy-5': [403, 386],
+  'selada-1': [272, 165],
+  'selada-2': [273, 200],
+  'selada-3': [347, 268],
+  'selada-4': [397, 291],
+  'selada-5': [403, 338],
+  'stroberi-1': [268, 251],
+  'stroberi-2': [313, 240],
+  'stroberi-3': [370, 343],
+  'stroberi-4': [417, 335],
+  'stroberi-5': [403, 356],
 };
