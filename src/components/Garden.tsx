@@ -10,10 +10,12 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, G, Line, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Polygon, Rect, Image as SvgImage, Text as SvgText } from 'react-native-svg';
 
 import { colors } from '@/constants/theme';
-import { plantInfo, stageFor } from '@/lib/engine';
+import { plantInfo, stageFor, type PlantKind } from '@/lib/engine';
+
+import { PLANT_IMAGE_SIZES, PLANT_IMAGES, type PlantTone } from './plantImages';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -41,127 +43,69 @@ const TANK_TOP = 326;
 const TANK_INNER_H = 58;
 const TANK_BOTTOM = 384;
 
-const LEAF_COLORS = ['#B89A5B', '#BFA14E', '#B8B447', '#93B046', '#6FA84A', '#4E9E4C'];
-const LEAF_COLORS_DARK = ['#9C8049', '#A38740', '#9C983A', '#7A9539', '#5B8E3C', '#3F853E'];
+const LEAF_FALLEN = '#B8925A';
 
 function rotate(along: number, side: number, angleDeg: number): [number, number] {
   const a = (angleDeg * Math.PI) / 180;
   return [along * Math.cos(a) - side * Math.sin(a), along * Math.sin(a) + side * Math.cos(a)];
 }
 
-/** Path daun absolut, dari titik (x, y) ke arah angleDeg (0 = kanan, -90 = atas). */
-function leafPath(x: number, y: number, angleDeg: number, len: number): { body: string; vein: string } {
+/** Path daun absolut, dipakai untuk daun yang gugur di lantai rak. */
+function leafPath(x: number, y: number, angleDeg: number, len: number): string {
   const p = (along: number, side: number) => {
     const [dx, dy] = rotate(along, side, angleDeg);
     return `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`;
   };
   const w = len * 0.42;
-  const body = `M${p(0, 0)} C${p(len * 0.25, -w)} ${p(len * 0.75, -w)} ${p(len, 0)} C${p(len * 0.75, w)} ${p(len * 0.25, w)} ${p(0, 0)} Z`;
-  const vein = `M${p(0, 0)} L${p(len * 0.85, 0)}`;
-  return { body, vein };
+  return `M${p(0, 0)} C${p(len * 0.25, -w)} ${p(len * 0.75, -w)} ${p(len, 0)} C${p(len * 0.75, w)} ${p(len * 0.25, w)} ${p(0, 0)} Z`;
 }
 
-interface LeafSpec {
-  x: number;
-  y: number;
-  angle: number;
-  len: number;
+// Tahap mesin kebun -> nomor gambar (1 bibit .. 5 siap panen).
+const IMAGE_FOR_STAGE: Record<PlantKind, Record<string, number>> = {
+  daun: { semai: 1, tunas: 2, pindah: 3, lebat: 4, panen: 5 },
+  buah: { semai: 1, tunas: 1, pindah: 2, besar: 2, bunga: 3, buah: 4, panen: 5 },
+};
+// Tinggi tanaman di layar (unit viewBox) untuk gambar 1..5.
+const IMAGE_HEIGHT = [42, 60, 80, 100, 118];
+const MAX_PLANT_WIDTH = 190;
+const FALLEN_BY_HEALTH = [6, 4, 3, 2, 1, 0];
+
+function toneFor(health: number): PlantTone | null {
+  if (health >= 4) return 'sehat';
+  if (health >= 2) return 'kuning';
+  if (health === 1) return 'layu';
+  return null; // kesehatan 0: daun gugur semua, hanya akar
 }
 
-function stageLayout(stageKey: string): { stem: number; leaves: LeafSpec[]; flowers: number; fruits: number; cube: boolean } {
-  const rosette = (n: number, len: number, spread = 160): LeafSpec[] =>
-    Array.from({ length: n }, (_, i) => ({
-      x: PLANT_X + (i - (n - 1) / 2) * 2,
-      y: PLANT_Y - 6,
-      angle: -90 - spread / 2 + (spread / (n - 1)) * i,
-      len: len * (i % 2 === 0 ? 1 : 0.88),
-    }));
-
-  switch (stageKey) {
-    case 'semai':
-      return {
-        stem: 12,
-        cube: true,
-        flowers: 0,
-        fruits: 0,
-        leaves: [
-          { x: PLANT_X, y: PLANT_Y - 26, angle: -150, len: 8 },
-          { x: PLANT_X, y: PLANT_Y - 26, angle: -30, len: 8 },
-        ],
-      };
-    case 'tunas':
-      return {
-        stem: 20,
-        cube: false,
-        flowers: 0,
-        fruits: 0,
-        leaves: [
-          { x: PLANT_X, y: PLANT_Y - 20, angle: -155, len: 18 },
-          { x: PLANT_X, y: PLANT_Y - 20, angle: -25, len: 18 },
-        ],
-      };
-    case 'pindah':
-      return {
-        stem: 30,
-        cube: false,
-        flowers: 0,
-        fruits: 0,
-        leaves: [
-          { x: PLANT_X, y: PLANT_Y - 14, angle: -165, len: 26 },
-          { x: PLANT_X, y: PLANT_Y - 24, angle: -125, len: 28 },
-          { x: PLANT_X, y: PLANT_Y - 24, angle: -55, len: 28 },
-          { x: PLANT_X, y: PLANT_Y - 14, angle: -15, len: 26 },
-        ],
-      };
-    case 'lebat':
-    case 'besar':
-      return { stem: 0, cube: false, flowers: 0, fruits: 0, leaves: rosette(6, 46) };
-    case 'bunga':
-      return { stem: 0, cube: false, flowers: 3, fruits: 0, leaves: rosette(6, 46) };
-    case 'buah':
-      return { stem: 0, cube: false, flowers: 1, fruits: 3, leaves: rosette(6, 48) };
-    case 'panen':
-    default:
-      return { stem: 0, cube: false, flowers: 0, fruits: 5, leaves: rosette(8, 54, 170) };
+function plantBox(key: string, targetH: number, cx: number, baseY: number) {
+  const [aw, ah] = PLANT_IMAGE_SIZES[key] ?? [1, 1];
+  let h = targetH;
+  let w = (h * aw) / ah;
+  if (w > MAX_PLANT_WIDTH) {
+    w = MAX_PLANT_WIDTH;
+    h = (w * ah) / aw;
   }
-}
-
-/** Daun yang gugur duluan adalah yang paling luar (paling jauh dari arah atas). */
-function visibleLeafIndexes(leaves: LeafSpec[], health: number): Set<number> {
-  const total = leaves.length;
-  const keep = health >= 5 ? total : Math.round((total * Math.max(0, health)) / 5);
-  const order = leaves
-    .map((l, i) => ({ i, d: Math.abs(l.angle + 90) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, keep)
-    .map((o) => o.i);
-  return new Set(order);
-}
-
-function MiniPlant({ x }: { x: number }) {
-  const leaves = Array.from({ length: 5 }, (_, i) => leafPath(x, PLANT_Y - 4, -90 - 70 + 35 * i, 18));
-  return (
-    <G>
-      {leaves.map((l, i) => (
-        <G key={i}>
-          <Path d={l.body} fill={i % 2 ? LEAF_COLORS_DARK[5] : LEAF_COLORS[5]} />
-          <Path d={l.vein} stroke="#2F6B32" strokeWidth={0.8} opacity={0.5} />
-        </G>
-      ))}
-    </G>
-  );
+  return { x: cx - w / 2, y: baseY - h, width: w, height: h };
 }
 
 function Netpot({ x }: { x: number }) {
   return <Path d={`M${x - 16} 236 H${x + 16} L${x + 11} 260 H${x - 11} Z`} fill="#2F3A33" opacity={0.88} />;
 }
 
+/** Tanaman dewasa di netpot samping, penanda panen sebelumnya. */
+function MiniPlant({ x }: { x: number }) {
+  const box = plantBox('selada-4', 40, x, PLANT_Y + 8);
+  return <SvgImage {...box} href={PLANT_IMAGES['selada-4'].sehat} />;
+}
+
 export function Garden({ plantType, growth, health, energyToday, light, abMix, harvestCount, playKey = 0 }: GardenProps) {
   const kind = plantInfo(plantType).kind;
   const stage = stageFor(plantType, growth).current;
-  const layout = stageLayout(stage.key);
-  const visible = visibleLeafIndexes(layout.leaves, health);
-  const fallen = Math.min(6, layout.leaves.length - visible.size);
+  const imageIndex = IMAGE_FOR_STAGE[kind][stage.key] ?? 1;
+  const imageKey = `${PLANT_IMAGES[`${plantType}-1`] ? plantType : 'selada'}-${imageIndex}`;
+  const tone = toneFor(Math.max(0, Math.min(5, health)));
+  const plant = plantBox(imageKey, IMAGE_HEIGHT[imageIndex - 1], PLANT_X, PLANT_Y + 10);
+  const fallen = FALLEN_BY_HEALTH[Math.max(0, Math.min(5, health))];
   const murky = health <= 3;
   const waterColor = murky ? '#8DAE9C' : colors.water;
   const baseGlow = 0.08 + 0.26 * Math.max(0, Math.min(1, light));
@@ -223,8 +167,6 @@ export function Garden({ plantType, growth, health, energyToday, light, abMix, h
   }));
 
   const rootCount = 3 + Math.min(harvestCount, 4);
-  const stemTop = PLANT_Y - (layout.cube ? 26 : layout.stem);
-  const fruitColor = '#D8403A';
   const label = `Kebun hidroponik: ${plantInfo(plantType).label}, tahap ${stage.label}, kesehatan daun ${health} dari 5`;
 
   return (
@@ -275,71 +217,24 @@ export function Garden({ plantType, growth, health, energyToday, light, abMix, h
           );
         })}
 
+        {/* tanaman aktif (digambar sebelum netpot supaya pangkalnya tertutup pot) */}
+        {tone ? (
+          <SvgImage {...plant} href={PLANT_IMAGES[imageKey][tone]} />
+        ) : (
+          <Line x1={PLANT_X} y1={PLANT_Y + 4} x2={PLANT_X} y2={PLANT_Y - 10} stroke="#8C7A4E" strokeWidth={3} strokeLinecap="round" />
+        )}
+        {harvestCount >= 1 && <MiniPlant x={100} />}
+        {harvestCount >= 2 && <MiniPlant x={260} />}
+
         {/* netpot */}
         <Netpot x={100} />
         <Netpot x={PLANT_X} />
         <Netpot x={260} />
-        {harvestCount >= 1 && <MiniPlant x={100} />}
-        {harvestCount >= 2 && <MiniPlant x={260} />}
-
-        {/* tanaman aktif */}
-        {layout.cube && <Rect x={PLANT_X - 10} y={PLANT_Y - 16} width={20} height={16} rx={2} fill="#E8DBB4" />}
-        {(layout.stem > 0 || layout.cube) && (
-          <Line
-            x1={PLANT_X}
-            y1={layout.cube ? PLANT_Y - 16 : PLANT_Y}
-            x2={PLANT_X}
-            y2={stemTop}
-            stroke={LEAF_COLORS_DARK[Math.max(1, health)]}
-            strokeWidth={2.5}
-            strokeLinecap="round"
-          />
-        )}
-        {layout.leaves.map((leaf, i) => {
-          if (!visible.has(i)) return null;
-          const { body, vein } = leafPath(leaf.x, leaf.y, leaf.angle, leaf.len);
-          const c = Math.max(0, Math.min(5, health));
-          // pada kesehatan 4, sebagian ujung daun mulai menguning
-          const tone = health === 4 && i % 3 === 0 ? 3 : c;
-          return (
-            <G key={`leaf-${i}`}>
-              <Path d={body} fill={i % 2 ? LEAF_COLORS_DARK[tone] : LEAF_COLORS[tone]} />
-              <Path d={vein} stroke="#2F5F30" strokeWidth={0.9} opacity={0.45} />
-            </G>
-          );
-        })}
-        {visible.size === 0 && !layout.cube && (
-          <Line x1={PLANT_X} y1={PLANT_Y} x2={PLANT_X} y2={PLANT_Y - 10} stroke="#8C7A4E" strokeWidth={3} strokeLinecap="round" />
-        )}
-        {kind === 'buah' &&
-          health >= 2 &&
-          Array.from({ length: layout.flowers }, (_, i) => {
-            const fx = PLANT_X - 22 + i * 22;
-            const fy = PLANT_Y - 58 - (i % 2) * 10;
-            return (
-              <G key={`flower-${i}`}>
-                <Circle cx={fx} cy={fy} r={6} fill="#FFFFFF" stroke="#E6E1D3" />
-                <Circle cx={fx} cy={fy} r={2.4} fill="#F2C744" />
-              </G>
-            );
-          })}
-        {kind === 'buah' &&
-          health >= 1 &&
-          Array.from({ length: layout.fruits }, (_, i) => {
-            const fx = PLANT_X - 34 + i * (68 / Math.max(1, layout.fruits - 1));
-            const fy = PLANT_Y - 20 - (i % 2) * 16;
-            return (
-              <G key={`fruit-${i}`}>
-                <Path d={`M${fx - 6} ${fy - 3} Q${fx} ${fy + 11} ${fx + 6} ${fy - 3} Q${fx} ${fy - 7} ${fx - 6} ${fy - 3} Z`} fill={fruitColor} />
-                <Path d={`M${fx - 4} ${fy - 5} L${fx} ${fy - 2} L${fx + 4} ${fy - 5}`} stroke="#3F853E" strokeWidth={1.6} fill="none" />
-              </G>
-            );
-          })}
 
         {/* daun gugur */}
         {Array.from({ length: fallen }, (_, i) => {
-          const { body } = leafPath(40 + i * 15, 390 - (i % 2) * 2, i % 2 ? -8 : 172, 12);
-          return <Path key={`fallen-${i}`} d={body} fill="#B8925A" opacity={0.85} />;
+          const d = leafPath(40 + i * 15, 390 - (i % 2) * 2, i % 2 ? -8 : 172, 12);
+          return <Path key={`fallen-${i}`} d={d} fill={LEAF_FALLEN} opacity={0.85} />;
         })}
 
         {/* partikel cahaya */}
